@@ -1,0 +1,75 @@
+name: MSAL 2.17.1 Xcode 26 validation
+
+on:
+  push:
+    branches:
+      - validation/msal-2.17.1-xcode26
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos-framework:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout MSAL 2.17.1
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode 26.3
+        run: |
+          set -euo pipefail
+          XCODE_APP="/Applications/Xcode_26.3.app"
+          test -d "$XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+
+      - name: Build unsigned macOS framework
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -workspace MSAL.xcworkspace \
+            -scheme "MSAL (Mac Framework)" \
+            -configuration Release \
+            -sdk macosx \
+            -destination "generic/platform=macOS" \
+            SKIP_INSTALL=NO \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            -archivePath "$RUNNER_TEMP/macOS"
+
+      - name: Verify SDK and selector
+        run: |
+          set -euo pipefail
+          FRAMEWORK="$RUNNER_TEMP/macOS.xcarchive/Products/Library/Frameworks/MSAL.framework"
+          BINARY="$FRAMEWORK/MSAL"
+
+          xcrun vtool -show-build "$BINARY" | tee "$RUNNER_TEMP/vtool.txt"
+          if ! grep -Eq 'sdk 26([.]|$)' "$RUNNER_TEMP/vtool.txt"; then
+            echo "::error::The macOS framework was not built with an SDK 26.x toolchain."
+            exit 1
+          fi
+          if ! strings "$BINARY" | grep -q 'isSetupAssistantFlow'; then
+            echo "::error::The macOS framework does not contain isSetupAssistantFlow."
+            exit 1
+          fi
+
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$FRAMEWORK" \
+            "$RUNNER_TEMP/MSAL-2.17.1-Xcode26-macOS.zip"
+
+      - name: Upload unsigned validation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MSAL-2.17.1-Xcode26-macOS
+          path: |
+            ${{ runner.temp }}/MSAL-2.17.1-Xcode26-macOS.zip
+            ${{ runner.temp }}/vtool.txt
+          retention-days: 7
