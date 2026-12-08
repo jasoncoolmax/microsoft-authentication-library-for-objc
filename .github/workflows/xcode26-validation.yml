@@ -56,7 +56,8 @@ jobs:
             echo "::error::The macOS framework was not built with an SDK 26.x toolchain."
             exit 1
           fi
-          if ! strings "$BINARY" | grep -q 'isSetupAssistantFlow'; then
+          strings "$BINARY" > "$RUNNER_TEMP/strings.txt"
+          if ! grep -q 'isSetupAssistantFlow' "$RUNNER_TEMP/strings.txt"; then
             echo "::error::The macOS framework does not contain isSetupAssistantFlow."
             exit 1
           fi
